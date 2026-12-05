@@ -117,7 +117,7 @@ def PixelsToPoints(pixels, dpi):
     return (points)
 
 
-def getLetters(typ='nt', fontname='monospace', dpi=500, palette="CBS"):
+def getLetters(typ='nt', fontname='monospace', dpi=500, palette="CBS", userdefined_palette={}):
     '''
     Generates a temporary image file for every letter (4 nt or 20 aa)
     Each letter extends to the full length of both axes
@@ -142,6 +142,8 @@ def getLetters(typ='nt', fontname='monospace', dpi=500, palette="CBS"):
         colours = utilityFunctions.getNtColours(palette)
     elif typ == 'aa':
         colours = utilityFunctions.getAAColours(palette)
+    elif typ == 'userdefined':
+        colours = userdefined_palette
     # for each possible base/aa create temporary plot
     for base in colours.keys():
         f = plt.figure(figsize=(0.8, 1), dpi=dpi, edgecolor='black')
@@ -329,7 +331,11 @@ def sequence_logo(alignment,
                   start=0,
                   end=0,
                   palette='CBS',
-                  return_fig=False):
+                  userdefined_palette={},
+                  ax=None,
+                  custom_count=None,
+                  return_fig=False,
+                  return_axs=False):
     '''
     Creates a sequence logo based on an entropy calculation using letters
     Scales the letters according to the information content of the alignment
@@ -378,14 +384,17 @@ def sequence_logo(alignment,
     nsegs = math.ceil(alignment_width / figrowlength)
     f = plt.figure(figsize=(figrowlength, nsegs*4), dpi=figdpi)
     gs = gridspec.GridSpec(ncols=1, nrows=nsegs)
-    getLetters(typ=typ, fontname=figfontname, dpi=figdpi, palette=palette)
+    getLetters(typ=typ, fontname=figfontname, dpi=figdpi, palette=palette, userdefined_palette=userdefined_palette)
     rstart = start
     rend = rstart + figrowlength
     for n in range(nsegs):
 
         if rend > (alignment_width + start):
             rend = alignment_width + start
-        a = plt.subplot(gs[n])
+        if ax is not None:
+            a = ax
+        else:
+            a = plt.subplot(gs[n])
         a.set_xlim(rstart, rstart+figrowlength)
         if typ == 'nt':
             a.set_ylim(0, 2.1)
@@ -393,16 +402,22 @@ def sequence_logo(alignment,
         elif typ == 'aa':
             a.set_ylim(0, 4.6)
             a.set_yticks(np.arange(0, 4.6, 1))
+        elif typ == 'userdefined':
+            a.set_ylim(0, math.log(len(userdefined_palette),2) + 0.2)
+            a.set_yticks(np.arange(0, math.log(len(userdefined_palette),2), 1))
         limits = a.axis()
 
         # for each column calculate heights via entropy
         # and scale letters accordlingly
         for i in range(rstart, rend):
-            unique, counts = np.unique(alignment[:, i],
-                                       return_counts=True)
-            count = dict(zip(unique, counts))
+            if custom_count is not None:
+                count = custom_count[i]
+            else:
+                unique, counts = np.unique(alignment[:, i],
+                                        return_counts=True)
+                count = dict(zip(unique, counts))
             height_per_base, info_per_base, fq = calc_entropy(
-                count, len(alignment[:, 0]), typ=typ)
+                count, len(alignment[:, 0]), typ=typ, userdefined_palette=userdefined_palette)
             height_sum_higher = 0
             Z = zip(height_per_base.keys(), height_per_base.values())
             Z = sorted(Z, key=lambda x: x[1])
@@ -436,12 +451,17 @@ def sequence_logo(alignment,
         allbases = utilityFunctions.getNtColours(palette=palette)
     elif typ == 'aa':
         allbases = utilityFunctions.getAAColours(palette=palette)
+    elif typ == 'userdefined':
+        # allbases = {'black': '#000000', 'white': '#FFFFFF'}
+        allbases = userdefined_palette
     for base in allbases:
         b = base.replace("*", "stop")
         os.unlink("%s_temp.png" % b)
     # save plot using figname
     if return_fig:
         return (f)
+    if return_axs:
+        return(a)
     f.savefig(figname, dpi=figdpi, bbox_inches='tight')
     plt.close()
 
@@ -567,7 +587,7 @@ def sequence_bar_logo(alignment,
     plt.close()
 
 
-def calc_entropy(count, seq_count, typ):
+def calc_entropy(count, seq_count, typ, userdefined_palette={}):
     '''
     Creates a sequence logo based on an entropy calculation using bars
     Scales the bars according to the information content of the alignment
@@ -603,6 +623,10 @@ def calc_entropy(count, seq_count, typ):
         element_list = utilityFunctions.getAAColours()
         s = 20
         max_entropy = log(20, 2)
+    elif typ == 'userdefined':
+        element_list = userdefined_palette
+        s = len(userdefined_palette)
+        max_entropy = log(s, 2)
 
     info_per_base = {}
     freq_per_base = {}
